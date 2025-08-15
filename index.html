@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>MessagerVV</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <style>
+      input[type="number"]::-webkit-outer-spin-button,
+      input[type="number"]::-webkit-inner-spin-button {
+        -webkit-appearance: none;
+        margin: 0;
+      }
+      input[type="number"] {
+        -moz-appearance: textfield;
+      }
+      .msg {
+        word-wrap: break-word;
+      }
+    </style>
+  </head>
+  <body
+    class="min-h-screen bg-gradient-to-br from-fuchsia-600 via-indigo-600 to-cyan-500 text-white"
+  >
+    <div class="max-w-4xl mx-auto p-4 md:p-8">
+      <header class="flex items-center justify-between">
+        <h1 class="text-3xl font-bold drop-shadow">Color OTP Chat</h1>
+        <span class="text-xs opacity-90"
+          >No phone • No email • 5‑digit OTP</span
+        >
+      </header>
+
+      <!-- ONE STEP CONNECT -->
+      <section id="connect" class="mt-6">
+        <div
+          class="rounded-2xl shadow-2xl bg-white/10 backdrop-blur border border-white/20 p-5"
+        >
+          <div class="grid md:grid-cols-3 gap-4 items-end">
+            <div class="md:col-span-1">
+              <label class="text-sm opacity-90">Host: generate OTP</label>
+              <div class="flex gap-2 mt-2">
+                <input
+                  id="hostOtp"
+                  maxlength="5"
+                  readonly
+                  class="flex-1 text-center tracking-widest text-2xl font-mono rounded-xl px-3 py-3 bg-black/20 border border-white/30"
+                  placeholder="-----"
+                />
+                <button
+                  id="genBtn"
+                  class="px-4 py-3 rounded-xl bg-yellow-300 text-black font-semibold hover:bg-yellow-200"
+                >
+                  Generate
+                </button>
+              </div>
+              <button
+                id="hostBtn"
+                class="w-full mt-3 px-4 py-3 rounded-xl bg-emerald-400 text-black font-semibold hover:bg-emerald-300"
+              >
+                Start Hosting
+              </button>
+            </div>
+            <div class="md:col-span-2">
+              <label class="text-sm opacity-90"></label>
+              <form id="joinForm" class="mt-2 flex gap-2">
+                <input
+                  id="joinOtp"
+                  inputmode="numeric"
+                  maxlength="5"
+                  class="flex-1 text-center tracking-widest text-2xl font-mono rounded-xl px-3 py-3 bg-black/20 border border-white/30"
+                  placeholder="12345"
+                />
+                <button
+                  class="px-5 py-3 rounded-xl bg-sky-300 text-black font-semibold hover:bg-sky-200"
+                >
+                  Join
+                </button>
+              </form>
+            </div>
+          </div>
+          <p id="status" class="mt-3 text-sm">Idle.</p>
+        </div>
+      </section>
+
+      <!-- CHAT -->
+      <section id="chat" class="hidden mt-6">
+        <div
+          class="rounded-2xl overflow-hidden shadow-2xl bg-white/15 border border-white/20"
+        >
+          <div class="px-4 py-3 flex items-center justify-between bg-black/20">
+            <div class="text-sm">
+              Connected as <b id="role"></b> • OTP
+              <span class="font-mono" id="otpShow"></span>
+            </div>
+            <div class="text-xs opacity-90">P2P via WebRTC (DTLS)</div>
+          </div>
+          <div class="grid md:grid-cols-3">
+            <div class="md:col-span-2 flex flex-col max-h-[70vh] h-[70vh]">
+              <div
+                id="messages"
+                class="flex-1 overflow-y-auto p-4 space-y-3 bg-black/15"
+              ></div>
+              <form
+                id="msgForm"
+                class="p-3 bg-black/20 flex gap-2 border-t border-white/20"
+              >
+                <input
+                  id="msgInput"
+                  class="flex-1 px-4 py-3 rounded-xl bg-white/20 placeholder-white/70 border border-white/30 focus:outline-none"
+                  placeholder="Type a message…"
+                />
+                <button
+                  class="px-5 py-3 rounded-xl bg-pink-300 text-black font-semibold hover:bg-pink-200"
+                >
+                  Send
+                </button>
+              </form>
+            </div>
+            <div class="border-l border-white/20 h-full flex flex-col">
+              <div class="p-3 bg-black/10 font-medium">Files & Photos</div>
+              <div
+                id="drop"
+                class="m-3 rounded-xl p-6 text-center text-sm bg-white/10 border border-dashed border-white/40"
+              >
+                Drag & drop here<br /><span class="text-xs opacity-80">or</span
+                ><br />
+                <label
+                  for="file"
+                  class="inline-block mt-2 px-4 py-2 rounded-lg bg-violet-300 text-black hover:bg-violet-200 cursor-pointer"
+                  >Choose files</label
+                >
+                <input id="file" type="file" class="hidden" multiple />
+              </div>
+              <div id="files" class="p-3 space-y-2 overflow-y-auto"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <p class="mt-6 text-center text-xs opacity-90">
+        Tip: First person clicks <b>Generate</b> + <b>Start Hosting</b>. Second
+        person just types that code and <b>Join</b>.
+      </p>
+    </div>
+
+    <script>
+      const $ = (s) => document.querySelector(s);
+      const S = (t) => ($("#status").textContent = t);
+      const msgs = $("#messages");
+      const files = $("#files");
+      const only5 = (v) => /^\d{5}$/.test(String(v).trim());
+      let peer = null,
+        conn = null,
+        OTP = "",
+        ROLE = "";
+
+      // UI helpers
+      const addMsg = (who, txt) => {
+        const d = document.createElement("div");
+        d.innerHTML = `<div class="text-xs opacity-90">${who}</div><div class="msg mt-1 bg-white/15 border border-white/25 px-3 py-2 rounded-xl">${txt
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")}</div>`;
+        msgs.appendChild(d);
+        msgs.scrollTop = msgs.scrollHeight;
+      };
+      const addFileRow = (i) => {
+        const r = document.createElement("div");
+        r.className =
+          "flex items-center justify-between gap-2 bg-white/10 border border-white/25 rounded-xl p-2";
+        r.innerHTML = `<div class="truncate">${
+          i.name
+        } <span class="opacity-80 text-xs">(${(i.size / 1024).toFixed(
+          1
+        )} KB)</span></div><div class="text-xs" id="p-${i.id}">0%</div>`;
+        r.dataset.id = i.id;
+        return r;
+      };
+      const prog = (id, p) => {
+        const e = $(`#p-${id}`);
+        if (e) e.textContent = p + "%";
+      };
+
+      function hostStart(code) {
+        ROLE = "Host";
+        OTP = code;
+        $("#role").textContent = ROLE;
+        $("#otpShow").textContent = OTP;
+        S("Starting host…");
+        peer = new Peer("chat-" + OTP, { debug: 1 });
+        wirePeer();
+      }
+      function joinStart(code) {
+        ROLE = "Guest";
+        OTP = code;
+        $("#role").textContent = ROLE;
+        $("#otpShow").textContent = OTP;
+        S("Joining…");
+        peer = new Peer(undefined, { debug: 1 });
+        wirePeer(true);
+      }
+      function wirePeer(guest = false) {
+        peer.on("open", (id) => {
+          $("#connect").classList.add("hidden");
+          $("#chat").classList.remove("hidden");
+          if (guest) {
+            conn = peer.connect("chat-" + OTP, { reliable: true });
+            bindConn();
+          } else {
+            S("Waiting for guest…");
+          }
+        });
+        peer.on("connection", (c) => {
+          if (ROLE !== "Host" || conn) return;
+          conn = c;
+          bindConn();
+        });
+        peer.on("error", (e) => {
+          if (
+            ROLE === "Host" &&
+            /unavailable-id|taken/i.test(String(e?.type || e))
+          ) {
+            try {
+              peer.destroy();
+            } catch {}
+            joinStart(OTP);
+            return;
+          }
+          S("Error: " + (e?.message || e));
+        });
+      }
+      function bindConn() {
+        conn.on("open", () => {
+          S("Connected!");
+          addMsg("System", "Say hi 👋");
+        });
+        conn.on("data", (d) => {
+          try {
+            const o = JSON.parse(d);
+            if (o.m === "meta") {
+              incoming[o.id] = { ...o, parts: [] };
+              files.prepend(addFileRow(o));
+              return;
+            }
+            if (o.m === "chunk") {
+              const x = incoming[o.id];
+              if (!x) return;
+              x.parts.push(new Uint8Array(o.b).buffer);
+              x.recv = (x.recv || 0) + (o.b?.byteLength || 0);
+              prog(o.id, Math.round((x.recv / x.size) * 100));
+              if (x.parts.length === x.total) complete(o.id);
+              return;
+            }
+          } catch {}
+          addMsg("Partner", String(d));
+        });
+        conn.on("close", () => {
+          addMsg("System", "Disconnected. Reload to start again.");
+          S("Disconnected");
+        });
+      }
+
+      // Messaging
+      $("#msgForm").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const t = $("#msgInput").value.trim();
+        if (!t || !conn?.open) return;
+        conn.send(t);
+        addMsg("You", t);
+        $("#msgInput").value = "";
+      });
+
+      // Files
+      const incoming = {};
+      const CHUNK = 64 * 1024;
+      function complete(id) {
+        const r = incoming[id];
+        const blob = new Blob(r.parts, {
+          type: r.type || "application/octet-stream",
+        });
+        const url = URL.createObjectURL(blob);
+        const row = [...files.children].find((x) => x.dataset.id === id);
+        if (row) {
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = r.name;
+          a.textContent = "Download";
+          a.className = "px-3 py-1 rounded-lg bg-amber-300 text-black text-xs";
+          row.appendChild(a);
+        }
+        if ((r.type || "").startsWith("image/")) {
+          const img = document.createElement("img");
+          img.src = url;
+          img.className = "max-w-[60%] rounded-xl border border-white/25";
+          msgs.appendChild(img);
+          msgs.scrollTop = msgs.scrollHeight;
+        } else {
+          addMsg("System", `Received: ${r.name}`);
+        }
+      }
+      async function sendFiles(list) {
+        if (!conn?.open) return;
+        for (const f of list) {
+          const id = Math.random().toString(36).slice(2, 8);
+          const total = Math.ceil(f.size / CHUNK) || 1;
+          conn.send(
+            JSON.stringify({
+              m: "meta",
+              id,
+              name: f.name,
+              size: f.size,
+              type: f.type,
+              total,
+            })
+          );
+          files.prepend(addFileRow({ id, name: f.name, size: f.size }));
+          const ab = await f.arrayBuffer();
+          let sent = 0;
+          while (sent < ab.byteLength) {
+            const sl = ab.slice(sent, sent + CHUNK);
+            conn.send(JSON.stringify({ m: "chunk", id, b: sl }));
+            sent += sl.byteLength;
+            prog(id, Math.round((sent / ab.byteLength) * 100));
+            await new Promise((r) => setTimeout(r, 0));
+          }
+          addMsg("System", `Sent: ${f.name}`);
+        }
+      }
+      $("#file").addEventListener("change", (e) => {
+        if (e.target.files?.length) sendFiles(e.target.files);
+        e.target.value = "";
+      });
+      ["dragenter", "dragover", "dragleave", "drop"].forEach((ev) =>
+        $("#drop").addEventListener(ev, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        })
+      );
+      $("#drop").addEventListener("drop", (e) => {
+        const f = e.dataTransfer?.files;
+        if (f?.length) sendFiles(f);
+      });
+
+      // One‑step controls
+      $("#genBtn").addEventListener("click", () => {
+        const code = (Math.floor(Math.random() * 90000) + 10000).toString();
+        $("#hostOtp").value = code;
+      });
+      $("#hostBtn").addEventListener("click", () => {
+        const code = $("#hostOtp").value.trim();
+        if (!only5(code)) {
+          S("Generate OTP first");
+          return;
+        }
+        hostStart(code);
+      });
+      $("#joinForm").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const code = $("#joinOtp").value.trim();
+        if (!only5(code)) {
+          S("Enter a valid 5‑digit OTP");
+          return;
+        }
+        joinStart(code);
+      });
+    </script>
+  </body>
+</html>
